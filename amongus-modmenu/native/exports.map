@@ -1,0 +1,7 @@
+/* The mod is loaded by DT_NEEDED and talks to the game through dlsym, so it
+   exports nothing. Hiding everything also stops the statically linked libc++
+   from interposing on the game's own libc++_shared. */
+{
+  local:
+    *;
+};

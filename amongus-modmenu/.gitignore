@@ -1,0 +1,8 @@
+build/
+keys/
+*.apkm
+*.apk
+*.so
+!native/third_party/**/*.so
+*.log
+__pycache__/

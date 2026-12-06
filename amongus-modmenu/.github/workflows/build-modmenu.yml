@@ -1,0 +1,87 @@
+name: build-modmenu
+
+on:
+  push:
+    branches: [main]
+    paths: ["amongus-modmenu/**", ".github/workflows/build-modmenu.yml"]
+  pull_request:
+    paths: ["amongus-modmenu/**"]
+  workflow_dispatch:
+    inputs:
+      apkm_url:
+        description: "Direct URL to the stock .apkm (optional; skipped when empty)"
+        required: false
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: amongus-modmenu
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3-pip unzip
+          pip install lief
+
+      - name: Install Android NDK r27c
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" \
+            https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+
+      - name: Install Android build-tools 35
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bt.zip" \
+            https://dl.google.com/android/repository/build-tools_r35_linux.zip
+          unzip -q "$RUNNER_TEMP/bt.zip" -d "$RUNNER_TEMP/bt"
+          echo "ANDROID_BUILD_TOOLS=$RUNNER_TEMP/bt/android-15" >> "$GITHUB_ENV"
+
+      - name: Build libmodmenu.so
+        run: ./scripts/build_native.sh
+
+      - name: Check ELF invariants
+        run: |
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          SO=build/native/libmodmenu.so
+          test "$($READELF -d "$SO" | grep -c NEEDED)" -ge 6
+          test "$($READELF -d "$SO" | grep -c 'libc++_shared')" -eq 0
+          test "$($READELF -l "$SO" | grep -c '0x4000')" -ge 1
+          test "$($READELF -d "$SO" | grep -c SONAME)" -eq 1
+          echo "ELF checks passed"
+
+      - name: Upload library
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmodmenu-arm64-v8a
+          path: amongus-modmenu/build/native/libmodmenu.so
+
+      - name: Patch and sign bundle
+        if: ${{ inputs.apkm_url != '' }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/stock.apkm" "${{ inputs.apkm_url }}"
+          ./scripts/make_keystore.sh
+          python3 scripts/patch_apk.py "$RUNNER_TEMP/stock.apkm" \
+            --so build/native/libmodmenu.so \
+            --ks keys/modmenu.jks \
+            --build-tools "$ANDROID_BUILD_TOOLS" \
+            --out build/amongus-modmenu.apkm
+          sha256sum build/amongus-modmenu.apkm
+
+      - name: Upload patched bundle
+        if: ${{ inputs.apkm_url != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: amongus-modmenu-bundle
+          path: amongus-modmenu/build/amongus-modmenu.apkm
+          retention-days: 7
