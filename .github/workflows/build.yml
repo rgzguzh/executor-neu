@@ -1,0 +1,35 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build injector.exe
+        shell: pwsh
+        run: |
+          cl /std:c++17 /O2 /EHsc /DUNICODE /D_UNICODE /DBUILD_INJECTOR main.cpp /Fe:injector.exe
+
+      - name: Build executor.dll
+        shell: pwsh
+        run: |
+          cl /std:c++17 /O2 /EHsc /LD /DBUILD_EXECUTOR main.cpp /Fe:executor.dll
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-exec-win64
+          path: |
+            injector.exe
+            executor.dll
